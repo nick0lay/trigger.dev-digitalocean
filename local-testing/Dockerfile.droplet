@@ -1,0 +1,252 @@
+# Droplet Simulator - Simulates DigitalOcean Ubuntu droplet with Docker
+# This container runs the actual deployment process using Docker-in-Docker
+
+FROM ubuntu:22.04
+
+# Prevent interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=UTC
+
+# Install packages that would be on a DigitalOcean Docker droplet
+RUN apt-get update && apt-get install -y \
+    curl \
+    wget \
+    git \
+    jq \
+    openssl \
+    ca-certificates \
+    gnupg \
+    lsb-release \
+    systemctl \
+    sudo \
+    netcat \
+    ufw \
+    nano \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Docker (matching DigitalOcean's docker-20-04 image setup)
+RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg && \
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null && \
+    apt-get update && \
+    apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin && \
+    rm -rf /var/lib/apt/lists/*
+
+# Create directory structure similar to droplet
+RUN mkdir -p /opt/trigger-deployment \
+    /var/log \
+    /root/.ssh
+
+# Set up Docker daemon configuration for Docker-in-Docker
+RUN mkdir -p /etc/docker
+COPY <<EOF /etc/docker/daemon.json
+{
+  "storage-driver": "overlay2",
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+
+# Copy entrypoint script
+COPY <<'ENTRYPOINT' /entrypoint.sh
+#!/bin/bash
+set -e
+
+echo "🎭 Starting Droplet Simulator..."
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+# Show system information for debugging
+echo "🔍 System Information:"
+echo "   Hostname: $(hostname)"
+echo "   User: $(whoami)"
+echo "   UID: $(id -u)"
+echo "   GID: $(id -g)"
+echo "   Kernel: $(uname -r)"
+echo "   Cgroups: $(if [ -f /proc/cgroups ]; then echo "available"; else echo "not available"; fi)"
+echo "   Privileged: $(if [ -c /dev/kmsg ]; then echo "yes"; else echo "no"; fi)"
+echo ""
+
+# Check if using host Docker socket or Docker-in-Docker
+if [ -S /var/run/docker.sock ]; then
+    echo "✅ Using host Docker socket"
+    echo "   Testing Docker access..."
+    if docker info >/dev/null 2>&1; then
+        echo "   ✅ Docker accessible via host socket"
+        docker version --format 'json' | jq -r '"   Docker: " + .Server.Version + " (host)"'
+    else
+        echo "   ❌ Docker not accessible via host socket"
+        echo "   Docker socket permissions: $(ls -la /var/run/docker.sock)"
+        exit 1
+    fi
+else
+    echo "📦 Starting Docker-in-Docker daemon..."
+    echo "   Checking Docker installation..."
+    docker --version || { echo "❌ Docker not installed"; exit 1; }
+    
+    echo "   Checking system requirements..."
+    if [ ! -d /sys/fs/cgroup ]; then
+        echo "   ⚠️  No cgroup filesystem found"
+    else
+        echo "   ✅ Cgroup filesystem available"
+        ls -la /sys/fs/cgroup/ | head -3
+    fi
+    
+    echo "   Starting Docker daemon with enhanced configuration..."
+    
+    # Create Docker daemon configuration with better settings for containers
+    cat > /etc/docker/daemon.json << 'DOCKER_CONFIG'
+{
+  "storage-driver": "overlay2",
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  },
+  "data-root": "/var/lib/docker",
+  "exec-opts": ["native.cgroupdriver=cgroupfs"],
+  "insecure-registries": ["0.0.0.0/0"],
+  "hosts": ["unix:///var/run/docker.sock", "tcp://0.0.0.0:2375"]
+}
+DOCKER_CONFIG
+
+    echo "   Docker daemon configuration:"
+    cat /etc/docker/daemon.json
+    echo ""
+    
+    # Start Docker daemon with explicit configuration
+    echo "   Launching dockerd..."
+    dockerd \
+        --config-file /etc/docker/daemon.json \
+        --pidfile /var/run/docker.pid \
+        > /var/log/dockerd.log 2>&1 &
+    
+    DOCKERD_PID=$!
+    echo "   Docker daemon PID: $DOCKERD_PID"
+    
+    # Wait for Docker daemon to be ready with better error handling
+    echo "⏳ Waiting for Docker daemon to be ready..."
+    DOCKER_READY=false
+    
+    for i in {1..60}; do
+        if docker info >/dev/null 2>&1; then
+            echo "   ✅ Docker daemon ready after $i attempts"
+            docker version --format 'json' | jq -r '"   Docker: " + .Server.Version + " (container)"'
+            DOCKER_READY=true
+            break
+        fi
+        
+        # Check if Docker daemon process is still running
+        if ! kill -0 $DOCKERD_PID 2>/dev/null; then
+            echo "   ❌ Docker daemon process died"
+            echo "   Docker daemon logs:"
+            tail -20 /var/log/dockerd.log
+            break
+        fi
+        
+        if [ $i -eq 30 ]; then
+            echo "   ⏳ Still waiting... (30 attempts, checking logs)"
+            echo "   Recent Docker daemon output:"
+            tail -10 /var/log/dockerd.log
+        fi
+        
+        echo "   Attempt $i/60: Docker not ready yet..."
+        sleep 2
+    done
+    
+    if [ "$DOCKER_READY" != "true" ]; then
+        echo "❌ Docker daemon failed to start after 60 attempts (120 seconds)"
+        echo ""
+        echo "🔍 Debugging Information:"
+        echo "   Docker daemon process status:"
+        ps aux | grep dockerd | grep -v grep || echo "   No dockerd process found"
+        echo ""
+        echo "   Docker daemon logs (last 30 lines):"
+        tail -30 /var/log/dockerd.log
+        echo ""
+        echo "   System mounts:"
+        mount | grep -E "(cgroup|overlay|tmpfs)" | head -10
+        echo ""
+        echo "   Available storage:"
+        df -h /var/lib/docker 2>/dev/null || echo "   Docker data directory not accessible"
+        echo ""
+        echo "🚨 Docker-in-Docker failed. Consider using --host-docker flag for testing."
+        exit 1
+    fi
+fi
+
+# Set local testing mode environment variables
+export ENV="local"
+
+# Simulate metadata service response (like DigitalOcean's)
+export DROPLET_IP="127.0.0.1"
+export DROPLET_ID="simulated-droplet-$(date +%s)"
+export DROPLET_REGION="local"
+
+echo "📋 Simulated Droplet Information:"
+echo "   ID: $DROPLET_ID"
+echo "   IP: $DROPLET_IP"
+echo "   Region: $DROPLET_REGION"
+echo ""
+
+# Show final Docker status
+echo "🐳 Final Docker Status:"
+docker info | head -10 || echo "   Docker info not available"
+echo ""
+
+# Execute the deployment simulation
+if [ -f "/deployment/simulate-cloud-init.sh" ]; then
+    echo "🚀 Running deployment simulation..."
+    bash /deployment/simulate-cloud-init.sh
+else
+    echo "⚠️  No deployment script found at /deployment/simulate-cloud-init.sh"
+    echo "   Running bash shell for manual testing..."
+    exec bash
+fi
+ENTRYPOINT
+
+RUN chmod +x /entrypoint.sh
+
+# Create mock metadata endpoint script (simulates DigitalOcean metadata service)
+COPY <<'METADATA' /usr/local/bin/mock-metadata
+#!/bin/bash
+# Simulates http://169.254.169.254/metadata/v1/
+case "$1" in
+    "interfaces/public/0/ipv4/address")
+        echo "10.0.0.2"
+        ;;
+    "id")
+        echo "123456789"
+        ;;
+    "region")
+        echo "nyc1"
+        ;;
+    *)
+        echo "{\"droplet_id\": 123456789, \"region\": \"nyc1\", \"public_ipv4\": \"10.0.0.2\"}"
+        ;;
+esac
+METADATA
+
+RUN chmod +x /usr/local/bin/mock-metadata
+
+# Volume for Docker data
+VOLUME /var/lib/docker
+
+# Volume for deployment scripts
+VOLUME /deployment
+
+# Volume for repository (will be mounted read-only)
+VOLUME /repository
+
+# Working directory
+WORKDIR /opt/trigger-deployment
+
+# Expose ports that would be used by deployed services
+EXPOSE 3000 8020 5000 9000 9001 5432 6379 8123
+
+# Use entrypoint script
+ENTRYPOINT ["/entrypoint.sh"]
+
+# Default command
+CMD ["bash"]

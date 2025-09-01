@@ -1,0 +1,65 @@
+#cloud-config
+package_update: true
+packages:
+  - git
+  - curl
+  - jq
+  - docker.io
+  - docker-compose-plugin
+
+runcmd:
+  # Enable and start Docker
+  - systemctl enable docker
+  - systemctl start docker
+  - usermod -aG docker root
+  
+  # Wait for Docker to be ready (simplified)
+  - |
+    echo "Waiting for Docker daemon..."
+    for i in {1..30}; do
+      if docker info >/dev/null 2>&1; then
+        echo "Docker ready after $i attempts"
+        break
+      fi
+      echo "Attempt $i: Docker not ready yet..."
+      sleep 2
+    done
+  
+  # Clone the repository with all deployment scripts and configs
+  - cd /opt
+  - git clone https://github.com/nick0lay/trigger.dev-digitalocean.git trigger-deployment
+  - cd trigger-deployment
+  
+  # Make scripts executable
+  - chmod +x scripts/*.sh 2>/dev/null || echo "Scripts will be made executable by setup"
+  
+  # Run the main setup script from the repository
+  - ./scripts/setup-trigger.sh 2>&1 | tee /var/log/trigger-setup.log
+
+write_files:
+  - path: /etc/systemd/system/trigger-deployment.service
+    content: |
+      [Unit]
+      Description=Trigger.dev Deployment Service
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+      
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      WorkingDirectory=/opt/trigger-deployment
+      ExecStart=/opt/trigger-deployment/scripts/setup-trigger.sh
+      StandardOutput=journal
+      StandardError=journal
+      TimeoutStartSec=600
+      
+      [Install]
+      WantedBy=multi-user.target
+    permissions: '0644'
+
+final_message: |
+  Git-based Trigger.dev deployment initialized.
+  Repository cloned to: /opt/trigger-deployment
+  Setup log: /var/log/trigger-setup.log
+  Service: systemctl status trigger-deployment

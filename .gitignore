@@ -1,0 +1,15 @@
+digitalocean-deployment-plan.md
+digitalocean-droplet-init-research.md
+
+# Docker Compose override files (local testing only)
+**/docker-compose.override.yml
+docker-compose.override.yml
+
+# Logs
+*.log
+
+# Local testing results  
+local-testing/test-results/
+local-testing/logs/
+
+.env

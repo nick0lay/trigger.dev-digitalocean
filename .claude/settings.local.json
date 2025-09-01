@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/hosting/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/hosting/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/hosting/docker/webapp/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/hosting/docker/registry/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/.railway/scripts/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/hosting/docker/webapp/**)",
+      "Bash(mkdir:*)",
+      "Bash(chmod:*)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/.railway/scripts/**)",
+      "Read(/Users/nin/Own/source/nick0lay/trigger.dev/.railway/scripts/**)",
+      "WebSearch",
+      "WebFetch(domain:marketplace.digitalocean.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:docs.digitalocean.com)",
+      "WebFetch(domain:www.digitalocean.com)",
+      "Bash(docker:*)",
+      "Bash(./test-deployment-in-container.sh:*)",
+      "Bash(timeout:*)",
+      "Bash(find:*)",
+      "Bash(lsof:*)",
+      "Bash(cat:*)",
+      "Bash(curl:*)",
+      "Bash(grep:*)",
+      "Bash(multipass help:*)",
+      "Bash(multipass exec:*)",
+      "Bash(multipass list:*)",
+      "Bash(bash --version)",
+      "Bash(./local-testing/test-deployment-in-container.sh:*)",
+      "Bash(./deploy-digitalocean.sh:*)",
+      "Bash(pkill:*)",
+      "Bash(DEPLOYMENT_BRANCH=\"droplet-deployment\")"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

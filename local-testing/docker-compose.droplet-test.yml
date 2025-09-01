@@ -1,0 +1,135 @@
+version: '3.8'
+
+# Docker Compose for running droplet simulation tests
+# This simulates a DigitalOcean droplet and tests the actual deployment process
+
+services:
+  droplet-simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile.droplet
+    container_name: trigger-droplet-simulator
+    hostname: droplet-simulator
+    
+    # Required for Docker-in-Docker
+    privileged: true
+    
+    # Use host networking to simplify port access
+    # Alternative: map all required ports individually
+    network_mode: bridge
+    
+    ports:
+      # Map all services ports from inside the container to host
+      - "3000:3000"   # Trigger.dev Webapp
+      - "8020:8020"   # Trigger.dev Supervisor
+      - "5001:5000"   # Docker Registry (external port 5001 to avoid conflicts)
+      - "5432:5432"   # PostgreSQL (if needed for debugging)
+      - "6379:6379"   # Redis (if needed for debugging)
+      - "8123:8123"   # ClickHouse HTTP
+      - "9000:9000"   # MinIO API
+      - "9001:9001"   # MinIO Console
+    
+    volumes:
+      # Mount the repository as writable (needed for .env file creation)
+      - ../:/repository
+      
+      # Mount deployment scripts
+      - ./:/deployment:ro
+      
+      # Option 1: Use host Docker socket (faster, less isolated)
+      # - /var/run/docker.sock:/var/run/docker.sock
+      
+      # Option 2: Docker-in-Docker (more isolated, better simulation)
+      # Comment out the above and Docker will use internal daemon
+      
+      # Persist Docker data between test runs (optional)
+      - droplet-docker-data:/var/lib/docker
+      
+      # Mount logs for debugging
+      - ./logs:/var/log/trigger-deployment
+    
+    environment:
+      # Local testing mode (used by setup-trigger.sh)
+      ENV: "local"
+      
+      # Simulation configuration
+      SIMULATION_MODE: "true"
+      DROPLET_SIZE: "c-4vcpu-8gb"
+      DROPLET_REGION: "nyc1"
+      
+      # Docker configuration
+      DOCKER_BUILDKIT: "1"
+      COMPOSE_DOCKER_CLI_BUILD: "1"
+      
+      # Test configuration
+      SKIP_FIREWALL: "true"  # UFW doesn't work in container
+      
+      # Resource limits (simulate c-4 droplet)
+      DOCKER_MEMORY: "8g"
+      DOCKER_CPUS: "4"
+    
+    # Resource limits to simulate droplet constraints
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '2'
+          memory: 4G
+    
+    # Keep container running for debugging
+    stdin_open: true
+    tty: true
+    
+    # Health check for the simulator itself
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # Optional: Run a test orchestrator alongside
+  test-runner:
+    image: alpine:latest
+    container_name: trigger-test-runner
+    depends_on:
+      droplet-simulator:
+        condition: service_healthy
+    volumes:
+      - ./:/testing:ro
+      - ./test-results:/results
+    environment:
+      DROPLET_HOST: droplet-simulator
+      TEST_TIMEOUT: 600
+    command: |
+      sh -c "
+        echo 'Waiting for deployment to complete...'
+        sleep 120
+        
+        echo 'Testing deployed services...'
+        # Test webapp health
+        wget -O- http://droplet-simulator:3000/healthcheck || exit 1
+        
+        # Test supervisor health  
+        wget -O- http://droplet-simulator:8020/health || exit 1
+        
+        echo 'All health checks passed!'
+        
+        # Save test results
+        echo '{\"status\": \"success\", \"timestamp\": \"'$(date -u +%Y-%m-%dT%H:%M:%SZ)'\"}' > /results/test-result.json
+      "
+    profiles:
+      - with-runner
+
+volumes:
+  droplet-docker-data:
+    driver: local
+
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/16
