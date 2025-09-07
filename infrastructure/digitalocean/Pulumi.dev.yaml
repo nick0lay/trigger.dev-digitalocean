@@ -1,0 +1,8 @@
+encryptionsalt: v1:gtX8LayCi8Q=:v1:aj+RYFL+FPRF0U5F:HHWk5WcyN8vkJHEqu/QLuYaEBfo6vw==
+config:
+  digitalocean:token:
+    secure: v1:kt4kSlMfmNoYBSOE:Dr3PcoEN7/fRKpiC6Xnojz27vkYDYhkF2BU81XQzegBh7/eB5I38R9fqS/lEcHe3WzI3Tctxo8hIll/QkEzsf8TUnaEbfcJw1IrOVAgW1qc0b7SptjMY
+  trigger-dev-digitalocean:region: nyc1
+  trigger-dev-digitalocean:appName: trigger-dev
+  trigger-dev-digitalocean:deploymentMode: quick-start
+  trigger-dev-digitalocean:environment: development

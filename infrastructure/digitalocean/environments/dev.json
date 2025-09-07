@@ -1,0 +1,40 @@
+{
+  "deployment": {
+    "mode": "quick-start",
+    "environment": "development"
+  },
+  "app": {
+    "instanceSize": "basic-xxs",
+    "instanceCount": 1
+  },
+  "database": {
+    "postgres": {
+      "useManaged": true,
+      "size": "db-s-1vcpu-1gb"
+    },
+    "redis": {
+      "useManaged": true,
+      "size": "db-s-1vcpu-1gb"
+    },
+    "clickhouse": {
+      "enabled": false
+    }
+  },
+  "droplet": {
+    "size": "s-1vcpu-2gb",
+    "monitoring": true
+  },
+  "networking": {
+    "vpc": {
+      "enabled": true,
+      "cidr": "10.10.0.0/16"
+    },
+    "firewall": {
+      "enabled": true
+    }
+  },
+  "trigger": {
+    "logLevel": "debug",
+    "telemetryEnabled": false
+  }
+}

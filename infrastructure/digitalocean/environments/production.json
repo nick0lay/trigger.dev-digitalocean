@@ -1,0 +1,62 @@
+{
+  "deployment": {
+    "mode": "production",
+    "environment": "production"
+  },
+  "app": {
+    "instanceSize": "professional-xs",
+    "instanceCount": 2,
+    "autoscaling": {
+      "enabled": true,
+      "minInstances": 2,
+      "maxInstances": 10,
+      "cpuThreshold": 75
+    }
+  },
+  "database": {
+    "postgres": {
+      "useManaged": true,
+      "size": "db-s-2vcpu-4gb",
+      "nodeCount": 2
+    },
+    "redis": {
+      "useManaged": true,
+      "size": "db-s-1vcpu-2gb"
+    },
+    "clickhouse": {
+      "enabled": true,
+      "instanceSize": "basic-s"
+    }
+  },
+  "droplet": {
+    "size": "s-4vcpu-8gb",
+    "monitoring": true
+  },
+  "storage": {
+    "spaces": {
+      "enabled": true
+    },
+    "volumes": {
+      "enabled": true,
+      "size": 100
+    }
+  },
+  "networking": {
+    "vpc": {
+      "enabled": true,
+      "cidr": "10.10.0.0/16"
+    },
+    "firewall": {
+      "enabled": true
+    },
+    "loadBalancer": {
+      "enabled": true,
+      "algorithm": "least_connections"
+    }
+  },
+  "trigger": {
+    "logLevel": "info",
+    "telemetryEnabled": true,
+    "maxConcurrentRuns": 50
+  }
+}

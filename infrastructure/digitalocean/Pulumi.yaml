@@ -1,0 +1,6 @@
+name: trigger-dev-digitalocean
+runtime: nodejs
+description: Pulumi infrastructure for deploying trigger.dev to DigitalOcean App Platform and Droplets
+main: src/index.ts
+backend:
+  url: file://./state
